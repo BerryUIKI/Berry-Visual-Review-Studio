@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Berry Visual Review Studio</title>
+  <link rel="icon" href="/favicon.svg">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">B</div>
+      <div class="brand-text">
+        <h1>Berry Visual Review Studio</h1>
+        <p>视觉素材审图工作台 · 本地运行</p>
+      </div>
+    </div>
+    <div class="top-stats" id="top-stats"></div>
+    <div class="top-actions">
+      <button class="btn ghost" id="btn-compare">⇄ 版本对比</button>
+      <button class="btn primary" id="btn-export">导出审图报告</button>
+    </div>
+  </header>
+
+  <div class="workspace">
+    <aside class="sidebar">
+      <div class="side-head">
+        <span>素材库</span>
+        <button class="icon-btn" id="btn-rescan" title="重新扫描素材目录">↻</button>
+      </div>
+      <nav class="set-list" id="set-list"></nav>
+      <div class="side-foot" id="side-foot"></div>
+    </aside>
+    <main class="content" id="content"></main>
+  </div>
+
+  <div class="overlay" id="detail-overlay" hidden>
+    <div class="detail-shell">
+      <div class="stage" id="stage">
+        <button class="stage-nav prev" id="detail-prev" aria-label="上一张">‹</button>
+        <div class="stage-scroll" id="stage-scroll">
+          <div class="stage-inner">
+            <div class="img-wrap" id="img-wrap">
+              <img id="detail-img" alt="" draggable="false">
+              <div class="ann-layer" id="ann-layer"></div>
+            </div>
+          </div>
+        </div>
+        <button class="stage-nav next" id="detail-next" aria-label="下一张">›</button>
+        <div class="draw-hint" id="draw-hint" hidden>在图片上拖动框选要批注的区域 · Esc 取消</div>
+        <div class="stage-bar">
+          <span id="stage-caption"></span>
+          <div class="stage-tools">
+            <button class="chip" id="btn-annotate">▭ 圈选批注 <kbd>C</kbd></button>
+            <button class="chip" id="btn-zoom">1:1 原始尺寸</button>
+          </div>
+        </div>
+      </div>
+      <aside class="inspector">
+        <div class="insp-head">
+          <div class="insp-head-text">
+            <div class="insp-kicker" id="insp-kicker"></div>
+            <h2 id="insp-title"></h2>
+            <div class="insp-file" id="insp-file"></div>
+          </div>
+          <button class="icon-btn" id="detail-close" title="关闭 (Esc)">✕</button>
+        </div>
+        <div class="status-group" id="status-group">
+          <button class="status-btn approved" data-status="approved"><span class="s-ico">✓</span>通过<kbd>A</kbd></button>
+          <button class="status-btn changes" data-status="changes"><span class="s-ico">✎</span>需修改<kbd>R</kbd></button>
+          <button class="status-btn rejected" data-status="rejected"><span class="s-ico">✕</span>淘汰<kbd>X</kbd></button>
+          <button class="status-btn unreviewed" data-status="unreviewed"><span class="s-ico">○</span>未审<kbd>U</kbd></button>
+        </div>
+        <section class="insp-section">
+          <div class="insp-section-title">修改意见 <span class="hint"><kbd>N</kbd> 聚焦</span></div>
+          <textarea id="detail-note" rows="4" placeholder="写下希望怎么改。例如：左手多了一根手指；桃花扣颜色不对；文字改成「这是艺术」"></textarea>
+          <div class="note-status" id="note-status"></div>
+        </section>
+        <section class="insp-section">
+          <div class="insp-section-title">局部批注 <span class="hint"><kbd>C</kbd> 圈选</span></div>
+          <div class="ann-composer" id="ann-composer" hidden>
+            <input id="ann-comment-input" placeholder="输入批注意见，回车保存" maxlength="200">
+            <div class="ann-composer-actions">
+              <button id="ann-save-btn" class="btn small primary">保存</button>
+              <button id="ann-cancel-btn" class="btn small ghost">取消</button>
+            </div>
+          </div>
+          <ul class="ann-list" id="ann-list"></ul>
+        </section>
+        <section class="insp-section">
+          <div class="insp-section-title">微信聊天预览</div>
+          <div class="chat-sim" id="chat-sim" data-theme="light">
+            <div class="chat-top"><span class="chat-back">‹</span><span id="chat-name">花雨琦</span><span class="chat-more">···</span></div>
+            <div class="chat-body">
+              <div class="chat-row them"><div class="chat-avatar" id="chat-avatar">花</div><div class="chat-bubble text">在吗？帮我看个东西</div></div>
+              <div class="chat-row me"><div class="chat-bubble sticker"><img id="chat-sticker" alt=""></div><div class="chat-avatar me">我</div></div>
+            </div>
+            <div class="chat-toggle">
+              <button data-chat-theme="light" class="active">浅色</button>
+              <button data-chat-theme="dark">深色</button>
+            </div>
+          </div>
+        </section>
+        <section class="insp-section">
+          <div class="insp-section-title">关联文件</div>
+          <div class="related-links" id="related-links"></div>
+        </section>
+      </aside>
+    </div>
+  </div>
+
+  <div class="overlay" id="compare-overlay" hidden>
+    <div class="compare-shell">
+      <div class="compare-head">
+        <h2>版本对比</h2>
+        <div class="compare-pickers">
+          <label>旧版本 <select id="compare-left"></select></label>
+          <span class="compare-vs">VS</span>
+          <label>新版本 <select id="compare-right"></select></label>
+        </div>
+        <button class="icon-btn" id="compare-close" title="关闭 (Esc)">✕</button>
+      </div>
+      <div class="compare-body" id="compare-body"></div>
+    </div>
+  </div>
+
+  <div class="overlay" id="export-overlay" hidden>
+    <div class="export-shell">
+      <div class="export-head">
+        <h2>审图报告</h2>
+        <button class="icon-btn" id="export-close" title="关闭 (Esc)">✕</button>
+      </div>
+      <div class="export-body" id="export-body"></div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" hidden></div>
+  <script src="/app.js"></script>
+</body>
+</html>
