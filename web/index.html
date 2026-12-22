@@ -13,13 +13,15 @@
       <div class="brand-mark">B</div>
       <div class="brand-text">
         <h1>Berry Visual Review Studio</h1>
-        <p>视觉素材审图工作台 · 本地运行</p>
+        <p>GitHub 风格视觉审阅工作台 · 本地运行</p>
       </div>
     </div>
     <div class="top-stats" id="top-stats"></div>
     <div class="top-actions">
+      <button class="btn ghost" id="btn-submit" title="提交 AI 或真人产出的待审素材">＋ 提交待审</button>
       <button class="btn ghost" id="btn-compare">⇄ 版本对比</button>
       <button class="btn primary" id="btn-export">导出审图报告</button>
+      <div class="auth-area" id="auth-area"></div>
     </div>
   </header>
 
@@ -35,6 +37,7 @@
     <main class="content" id="content"></main>
   </div>
 
+  <!-- Detail / review workspace -->
   <div class="overlay" id="detail-overlay" hidden>
     <div class="detail-shell">
       <div class="stage" id="stage">
@@ -57,6 +60,7 @@
           </div>
         </div>
       </div>
+
       <aside class="inspector">
         <div class="insp-head">
           <div class="insp-head-text">
@@ -66,28 +70,30 @@
           </div>
           <button class="icon-btn" id="detail-close" title="关闭 (Esc)">✕</button>
         </div>
-        <div class="status-group" id="status-group">
-          <button class="status-btn approved" data-status="approved"><span class="s-ico">✓</span>通过<kbd>A</kbd></button>
-          <button class="status-btn changes" data-status="changes"><span class="s-ico">✎</span>需修改<kbd>R</kbd></button>
-          <button class="status-btn rejected" data-status="rejected"><span class="s-ico">✕</span>淘汰<kbd>X</kbd></button>
-          <button class="status-btn unreviewed" data-status="unreviewed"><span class="s-ico">○</span>未审<kbd>U</kbd></button>
-        </div>
+
+        <div class="detail-review-strip" id="detail-review-state"></div>
+
         <section class="insp-section">
-          <div class="insp-section-title">修改意见 <span class="hint"><kbd>N</kbd> 聚焦</span></div>
-          <textarea id="detail-note" rows="4" placeholder="写下希望怎么改。例如：左手多了一根手指；桃花扣颜色不对；文字改成「这是艺术」"></textarea>
-          <div class="note-status" id="note-status"></div>
+          <div class="insp-section-title">图片审阅意见 <span class="hint"><kbd>N</kbd> 聚焦</span></div>
+          <textarea id="detail-note" rows="4" placeholder="写下这张图希望怎么改。意见先保存为你的 Review 草稿，提交后才公开生效。"></textarea>
+          <div class="note-row">
+            <div class="note-status" id="note-status"></div>
+            <button class="btn small ghost" id="btn-review-from-detail">提交审阅</button>
+          </div>
         </section>
+
         <section class="insp-section">
-          <div class="insp-section-title">局部批注 <span class="hint"><kbd>C</kbd> 圈选</span></div>
+          <div class="insp-section-title">图片意见与局部批注 <span class="hint"><kbd>C</kbd> 圈选</span></div>
           <div class="ann-composer" id="ann-composer" hidden>
-            <input id="ann-comment-input" placeholder="输入批注意见，回车保存" maxlength="200">
+            <input id="ann-comment-input" placeholder="输入批注意见，回车加入当前 Review 草稿" maxlength="300">
             <div class="ann-composer-actions">
-              <button id="ann-save-btn" class="btn small primary">保存</button>
+              <button id="ann-save-btn" class="btn small primary">加入草稿</button>
               <button id="ann-cancel-btn" class="btn small ghost">取消</button>
             </div>
           </div>
-          <ul class="ann-list" id="ann-list"></ul>
+          <ul class="comment-list" id="comment-list"></ul>
         </section>
+
         <section class="insp-section">
           <div class="insp-section-title">微信聊天预览</div>
           <div class="chat-sim" id="chat-sim" data-theme="light">
@@ -102,6 +108,7 @@
             </div>
           </div>
         </section>
+
         <section class="insp-section">
           <div class="insp-section-title">关联文件</div>
           <div class="related-links" id="related-links"></div>
@@ -110,6 +117,7 @@
     </div>
   </div>
 
+  <!-- Version compare -->
   <div class="overlay" id="compare-overlay" hidden>
     <div class="compare-shell">
       <div class="compare-head">
@@ -125,6 +133,7 @@
     </div>
   </div>
 
+  <!-- Export report -->
   <div class="overlay" id="export-overlay" hidden>
     <div class="export-shell">
       <div class="export-head">
@@ -132,6 +141,121 @@
         <button class="icon-btn" id="export-close" title="关闭 (Esc)">✕</button>
       </div>
       <div class="export-body" id="export-body"></div>
+    </div>
+  </div>
+
+  <!-- Reviewer login / account creation -->
+  <div class="overlay" id="auth-overlay" hidden>
+    <div class="modal-shell auth-shell">
+      <div class="modal-head">
+        <div>
+          <div class="modal-kicker">REVIEWER ACCOUNT</div>
+          <h2 id="auth-title">登录审阅账号</h2>
+        </div>
+        <button class="icon-btn" id="auth-close" title="关闭">✕</button>
+      </div>
+      <div class="auth-tabs">
+        <button type="button" data-auth-tab="login" class="active">登录</button>
+        <button type="button" data-auth-tab="register">创建本地账号</button>
+      </div>
+      <form id="auth-form" class="form-stack">
+        <label id="auth-display-row" hidden>显示名称
+          <input id="auth-display" autocomplete="name" maxlength="32" placeholder="例如：小艾">
+        </label>
+        <label>账号名
+          <input id="auth-username" autocomplete="username" maxlength="32" placeholder="字母、数字或中文，2–32 位" required>
+        </label>
+        <label>密码
+          <input id="auth-password" type="password" autocomplete="current-password" minlength="6" placeholder="至少 6 位" required>
+        </label>
+        <p class="form-hint" id="auth-hint">审阅提交会使用账号签名并记录时间。</p>
+        <p class="form-error" id="auth-error" hidden></p>
+        <div class="modal-actions">
+          <button type="button" class="btn ghost" id="auth-cancel">取消</button>
+          <button type="submit" class="btn primary" id="auth-submit">登录</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Submit content for pending review -->
+  <div class="overlay" id="submit-overlay" hidden>
+    <div class="modal-shell submit-shell">
+      <div class="modal-head">
+        <div>
+          <div class="modal-kicker">PENDING REVIEW INTAKE</div>
+          <h2>提交内容入库待审</h2>
+        </div>
+        <button class="icon-btn" id="submit-close" title="关闭">✕</button>
+      </div>
+      <form id="submit-form" class="form-stack">
+        <div class="form-grid">
+          <label class="span-2">作品标题
+            <input id="submit-title" required maxlength="120" placeholder="例如：花有财 2026 新年表情包">
+          </label>
+          <label>目标 IP
+            <select id="submit-ip">
+              <option value="huayuqi">花雨琦</option>
+              <option value="dollarhua">花有财</option>
+              <option value="other">其他 / 未归类</option>
+            </select>
+          </label>
+          <label>提交人类型
+            <select id="submit-kind">
+              <option value="human">真人</option>
+              <option value="ai">AI / Agent</option>
+            </select>
+          </label>
+          <label>提交人 / Agent 名称
+            <input id="submit-name" required maxlength="80" placeholder="真实姓名、代号或模型名">
+          </label>
+          <label>工具 / 模型（可选）
+            <input id="submit-tool" maxlength="80" placeholder="例如：Codex / GPT Image">
+          </label>
+        </div>
+        <label>提交说明
+          <textarea id="submit-desc" rows="3" maxlength="5000" placeholder="这版改了什么、希望审阅重点看哪里"></textarea>
+        </label>
+        <div class="dropzone" id="submit-dropzone">
+          <input type="file" id="submit-files" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden>
+          <div class="dropzone-copy"><b>把图片拖到这里</b>，或 <button type="button" class="btn small" id="submit-pick">选择图片</button></div>
+          <p class="form-hint">支持 PNG / JPG / WEBP / GIF，最多 80 张，总计不超过 64 MB。提交后自动进入「待审提交」。</p>
+        </div>
+        <div id="submit-file-list" class="file-list"></div>
+        <p class="form-error" id="submit-error" hidden></p>
+        <div class="modal-actions">
+          <button type="button" class="btn ghost" id="submit-cancel">取消</button>
+          <button type="submit" class="btn primary" id="submit-create">入库待审</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- GitHub-style review submission -->
+  <div class="overlay" id="review-overlay" hidden>
+    <div class="modal-shell review-shell">
+      <div class="modal-head">
+        <div>
+          <div class="modal-kicker">SUBMIT REVIEW</div>
+          <h2>提交审阅</h2>
+        </div>
+        <button class="icon-btn" id="review-close" title="关闭">✕</button>
+      </div>
+      <div class="review-context" id="review-context"></div>
+      <div class="review-events" id="review-events">
+        <button type="button" class="review-event active" data-event="COMMENT"><b>评论</b><span>只留下意见，不改状态</span></button>
+        <button type="button" class="review-event" data-event="APPROVE"><b>通过</b><span>这一版可以进入下一步</span></button>
+        <button type="button" class="review-event" data-event="REQUEST_CHANGES"><b>请求修改</b><span>按意见改动后重新提交</span></button>
+      </div>
+      <label class="form-label">审阅总结
+        <textarea id="review-summary" rows="4" placeholder="总结这次审阅的判断。请求修改时可写清优先改哪几处。"></textarea>
+      </label>
+      <p class="form-hint">提交后将记录你的审阅账号、显示名称与提交时间，并永久出现在审阅时间线。</p>
+      <p class="form-error" id="review-error" hidden></p>
+      <div class="modal-actions">
+        <button type="button" class="btn ghost" id="review-cancel">取消</button>
+        <button type="button" class="btn primary" id="review-submit">提交 Review</button>
+      </div>
     </div>
   </div>
 
