@@ -1,3 +1,4 @@
+import base64
 import json
 import tempfile
 import threading
@@ -5,7 +6,8 @@ import unittest
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import quote
-from urllib.request import Request, urlopen
+from urllib.request import HTTPCookieProcessor, Request, build_opener
+from http.cookiejar import CookieJar
 
 from bvrs.server import make_server
 
@@ -27,6 +29,8 @@ class ServerTests(unittest.TestCase):
         self.server = make_server(self.exports, self.data_dir, "127.0.0.1", 0)
         self.port = self.server.server_address[1]
         self.base = f"http://127.0.0.1:{self.port}"
+        self.cookies = CookieJar()
+        self.opener = build_opener(HTTPCookieProcessor(self.cookies))
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
 
@@ -34,6 +38,7 @@ class ServerTests(unittest.TestCase):
         self.server.shutdown()
         self.server.server_close()
         self.thread.join(timeout=5)
+        self.cookies.clear()
         self.tmp.cleanup()
 
     def request(self, path, method="GET", payload=None):
@@ -42,23 +47,42 @@ class ServerTests(unittest.TestCase):
         if payload is not None:
             data = json.dumps(payload).encode("utf-8")
         req = Request(self.base + path, data=data, headers=headers, method=method)
-        with urlopen(req) as res:
+        with self.opener.open(req) as res:
             return res.status, res.headers, res.read()
 
-    def test_library_state_and_media(self):
+    def register(self, username="alice", display_name="小艾", password="secret123"):
+        status, _, body = self.request(
+            "/api/auth/register",
+            "POST",
+            {"username": username, "displayName": display_name, "password": password},
+        )
+        self.assertEqual(status, 201)
+        return json.loads(body)
+
+    def logout(self):
+        self.request("/api/auth/logout", "POST", {})
+
+    def login(self, username="alice", password="secret123"):
+        status, _, body = self.request(
+            "/api/auth/login",
+            "POST",
+            {"username": username, "password": password},
+        )
+        self.assertEqual(status, 200)
+        return json.loads(body)
+
+    def test_library_media_state_and_auth_gate(self):
         status, _, body = self.request("/api/library")
         self.assertEqual(status, 200)
         library = json.loads(body)
         self.assertEqual(len(library["sets"]), 1)
         review_set = library["sets"][0]
         self.assertEqual(review_set["itemCount"], 2)
-        self.assertEqual(review_set["items"][0]["title"], "第一张")
+        item = review_set["items"][0]
+        self.assertEqual(item["title"], "第一张")
+        self.assertTrue(item["url"].startswith("/files/"))
 
-        _, _, body = self.request("/api/state")
-        self.assertEqual(json.loads(body), {"version": 1, "items": {}})
-
-        rel = review_set["items"][0]["path"]
-        status, headers, body = self.request("/files/" + quote(rel))
+        status, headers, body = self.request(item["url"])
         self.assertEqual(status, 200)
         self.assertEqual(body, b"fake-png-1")
         self.assertEqual(headers["Content-Type"], "image/png")
@@ -68,67 +92,227 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(ctx.exception.code, 404)
         ctx.exception.close()
 
-        status, _, body = self.request("/")
+        status, _, body = self.request("/api/auth/session")
         self.assertEqual(status, 200)
-        self.assertIn("Berry Visual Review Studio", body.decode("utf-8"))
+        session = json.loads(body)
+        self.assertFalse(session["authenticated"])
+        self.assertFalse(session["hasAccounts"])
 
-    def test_review_item_and_annotation_flow(self):
-        key = "huayuqi/Demo-WeChat-v1::01"
-        status, _, body = self.request("/api/item", "POST", {"key": key, "status": "changes"})
+        status, _, body = self.request("/api/state")
         self.assertEqual(status, 200)
-        item = json.loads(body)["item"]
-        self.assertEqual(item["status"], "changes")
-        self.assertEqual(item["history"][-1]["to"], "changes")
-
-        _, _, body = self.request("/api/item", "POST", {"key": key, "note": "手指多了一根"})
-        self.assertEqual(json.loads(body)["item"]["note"], "手指多了一根")
-
-        _, _, body = self.request(
-            "/api/item/annotation",
-            "POST",
-            {"key": key, "annotation": {"x": 0.1, "y": 0.2, "w": 0.3, "h": 0.2, "comment": "左手", "shape": "rect"}},
-        )
-        annotation = json.loads(body)["annotation"]
-        self.assertEqual(annotation["comment"], "左手")
+        self.assertEqual(json.loads(body), {"version": 2, "viewerId": None, "sets": {}})
 
         with self.assertRaises(HTTPError) as ctx:
             self.request(
-                "/api/item/annotation",
+                "/api/review/note",
                 "POST",
-                {"key": key, "annotation": {"x": 0.9, "y": 0.2, "w": 0.3, "h": 0.2, "comment": "越界"}},
+                {"setId": review_set["id"], "itemId": "01", "body": "未登录"},
             )
-        self.assertEqual(ctx.exception.code, 400)
+        self.assertEqual(ctx.exception.code, 401)
         ctx.exception.close()
+
+    def test_register_review_submit_logout_and_report(self):
+        session = self.register()
+        self.assertTrue(session["authenticated"])
+        self.assertEqual(session["user"]["displayName"], "小艾")
+
+        status, _, body = self.request("/api/auth/session")
+        self.assertTrue(json.loads(body)["authenticated"])
+
+        set_id = "huayuqi/Demo-WeChat-v1"
+        status, _, body = self.request(
+            "/api/review/note",
+            "POST",
+            {"setId": set_id, "itemId": "01", "body": "手指多了一根"},
+        )
+        self.assertEqual(status, 200)
+        state = json.loads(body)["set"]
+        self.assertEqual(state["pendingReview"]["reviewer"]["displayName"], "小艾")
+
+        status, _, body = self.request(
+            "/api/review/annotation",
+            "POST",
+            {
+                "setId": set_id,
+                "itemId": "01",
+                "body": "这里颜色偏暗",
+                "annotation": {"x": 0.1, "y": 0.2, "w": 0.3, "h": 0.2, "shape": "rect"},
+            },
+        )
+        self.assertEqual(status, 200)
+        annotation = json.loads(body)["comment"]
+        self.assertEqual(annotation["kind"], "annotation")
+
+        status, _, body = self.request(
+            "/api/review/submit",
+            "POST",
+            {"setId": set_id, "event": "REQUEST_CHANGES", "summary": "先改两处"},
+        )
+        self.assertEqual(status, 200)
+        result = json.loads(body)
+        self.assertEqual(result["review"]["state"], "submitted")
+        self.assertEqual(result["review"]["reviewer"]["username"], "alice")
+        self.assertEqual(result["set"]["reviewState"], "changes")
+        self.assertIsNone(result["set"]["pendingReview"])
+
+        _, _, body = self.request("/api/state")
+        state = json.loads(body)
+        set_state = state["sets"][set_id]
+        self.assertEqual(set_state["reviewState"], "changes")
+        self.assertEqual(len(set_state["reviews"]), 1)
+        self.assertIsNone(set_state["pendingReview"])
 
         _, _, body = self.request("/api/report?format=json")
         report = json.loads(body)
-        self.assertEqual(report["summary"]["changes"], 1)
+        self.assertEqual(report["schema"], 2)
+        self.assertEqual(report["summary"]["changesSets"], 1)
+        self.assertEqual(report["summary"]["reviews"], 1)
+        self.assertEqual(report["summary"]["comments"], 2)
         self.assertEqual(report["summary"]["annotations"], 1)
         report_item = report["sets"][0]["items"][0]
-        self.assertEqual(report_item["note"], "手指多了一根")
-        self.assertEqual(len(report_item["annotations"]), 1)
+        self.assertEqual(len(report_item["comments"]), 2)
+        self.assertEqual(report["sets"][0]["latestReview"]["reviewer"]["displayName"], "小艾")
 
         _, _, body = self.request("/api/report?format=md")
         md = body.decode("utf-8")
         self.assertIn("## 待修改清单", md)
         self.assertIn("手指多了一根", md)
+        self.assertIn("@alice", md)
 
+        self.logout()
+        _, _, body = self.request("/api/state")
+        self.assertEqual(json.loads(body)["viewerId"], None)
+        with self.assertRaises(HTTPError) as ctx:
+            self.request("/api/review/note", "POST", {"setId": set_id, "itemId": "01", "body": "x"})
+        self.assertEqual(ctx.exception.code, 401)
+        ctx.exception.close()
+        with self.assertRaises(HTTPError) as ctx:
+            self.login("alice", "wrong-password")
+        self.assertEqual(ctx.exception.code, 401)
+        ctx.exception.close()
+        self.login()
+
+    def test_pending_review_isolation_and_discard(self):
+        set_id = "huayuqi/Demo-WeChat-v1"
+        self.register("alice", "小艾")
         _, _, body = self.request(
-            "/api/item/annotation/delete",
+            "/api/review/annotation",
             "POST",
-            {"key": key, "annotationId": annotation["id"]},
+            {
+                "setId": set_id,
+                "itemId": "01",
+                "body": "小艾的草稿批注",
+                "annotation": {"x": 0.1, "y": 0.1, "w": 0.2, "h": 0.2},
+            },
         )
-        self.assertEqual(json.loads(body)["item"]["annotations"], [])
+        alice_comment_id = json.loads(body)["comment"]["id"]
+        self.logout()
+
+        self.register("bob", "小博")
+        _, _, body = self.request("/api/state")
+        bob_state = json.loads(body)["sets"].get(set_id)
+        self.assertIsNone(bob_state)
+        with self.assertRaises(HTTPError) as ctx:
+            self.request("/api/review/comment/delete", "POST", {"commentId": alice_comment_id})
+        self.assertEqual(ctx.exception.code, 404)
+        ctx.exception.close()
+
+        self.request(
+            "/api/review/note",
+            "POST",
+            {"setId": set_id, "itemId": "02", "body": "小博的草稿"},
+        )
+        _, _, body = self.request(
+            "/api/review/submit",
+            "POST",
+            {"setId": set_id, "event": "COMMENT", "summary": "先记一条评论"},
+        )
+        self.assertEqual(json.loads(body)["set"]["reviewState"], "commented")
+        self.logout()
+
+        self.login("alice")
+        _, _, body = self.request("/api/state")
+        alice_state = json.loads(body)["sets"][set_id]
+        self.assertIsNotNone(alice_state["pendingReview"])
+        self.assertEqual(len(alice_state["reviews"]), 1)
+        self.assertEqual(alice_state["reviews"][0]["reviewer"]["username"], "bob")
+        # Alice cannot delete Bob's submitted comment.
+        bob_comment_id = alice_state["reviews"][0]["comments"][0]["id"]
+        with self.assertRaises(HTTPError) as ctx:
+            self.request("/api/review/comment/delete", "POST", {"commentId": bob_comment_id})
+        self.assertEqual(ctx.exception.code, 403)
+        ctx.exception.close()
+        self.request("/api/review/discard", "POST", {"setId": set_id})
+        _, _, body = self.request("/api/state")
+        self.assertIsNone(json.loads(body)["sets"][set_id]["pendingReview"])
+
+    def test_submission_api_ingests_pending_images(self):
+        png_bytes = b"fake-png-submission"
+        payload = {
+            "title": "AI 新表情包",
+            "ip": "huayuqi",
+            "description": "用于自动入库测试",
+            "submitter": {"name": "Codex", "kind": "ai", "tool": "generator"},
+            "files": [
+                {"name": "01-第一张.png", "data": "data:image/png;base64," + base64.b64encode(png_bytes).decode("ascii")},
+                {"name": "02-第二张.png", "data": base64.b64encode(b"fake-png-2").decode("ascii")},
+            ],
+        }
+        status, _, body = self.request("/api/submissions", "POST", payload)
+        self.assertEqual(status, 201)
+        result = json.loads(body)
+        submission = result["submission"]
+        review_set = result["set"]
+        self.assertEqual(submission["submitter"]["kind"], "ai")
+        self.assertEqual(review_set["ipLabel"], "待审提交")
+        self.assertEqual(review_set["itemCount"], 2)
+        self.assertEqual(review_set["submission"]["targetIpLabel"], "花雨琦")
+        self.assertTrue(review_set["items"][0]["url"].startswith("/submission-files/"))
+
+        status, headers, content = self.request(review_set["items"][0]["url"])
+        self.assertEqual(status, 200)
+        self.assertEqual(content, png_bytes)
+        self.assertEqual(headers["Content-Type"], "image/png")
+
+        _, _, body = self.request("/api/library")
+        library = json.loads(body)
+        submitted = [s for s in library["sets"] if s["id"].startswith("submissions/")]
+        self.assertEqual(len(submitted), 1)
+        self.assertEqual(library["ips"][0]["label"], "待审提交")
+
+        _, _, body = self.request("/api/submissions")
+        listed = json.loads(body)["submissions"]
+        self.assertEqual(listed[0]["id"], submission["id"])
+
+        with self.assertRaises(HTTPError) as ctx:
+            self.request(
+                "/api/submissions",
+                "POST",
+                {"title": "bad", "submitter": {"name": "x", "kind": "robot"}, "files": []},
+            )
+        self.assertEqual(ctx.exception.code, 400)
+        ctx.exception.close()
 
     def test_export_writes_reports(self):
-        key = "huayuqi/Demo-WeChat-v1::02"
-        self.request("/api/item", "POST", {"key": key, "status": "approved"})
+        set_id = "huayuqi/Demo-WeChat-v1"
+        self.register()
+        self.request(
+            "/api/review/note",
+            "POST",
+            {"setId": set_id, "itemId": "02", "body": "第二张要改"},
+        )
+        self.request(
+            "/api/review/submit",
+            "POST",
+            {"setId": set_id, "event": "APPROVE", "summary": "整体通过"},
+        )
         status, _, body = self.request("/api/export", "POST", {})
         self.assertEqual(status, 200)
         result = json.loads(body)
-        self.assertEqual(result["summary"]["approved"], 1)
+        self.assertEqual(result["summary"]["approvedSets"], 1)
+        self.assertEqual(result["summary"]["comments"], 1)
         self.assertEqual(len(result["files"]), 2)
-        self.assertIn("Berry Visual Review Studio", result["markdown"])
+        self.assertIn("## 已通过", result["markdown"])
         for file in result["files"]:
             self.assertTrue((self.data_dir / "reports" / file["name"]).is_file())
             status, headers, content = self.request(file["url"])
@@ -137,8 +321,13 @@ class ServerTests(unittest.TestCase):
             self.assertTrue(content)
 
     def test_bad_requests(self):
+        self.register()
         with self.assertRaises(HTTPError) as ctx:
-            self.request("/api/item", "POST", {"key": "x", "status": "nope"})
+            self.request(
+                "/api/review/submit",
+                "POST",
+                {"setId": "huayuqi/Demo-WeChat-v1", "event": "REJECT", "summary": "x"},
+            )
         self.assertEqual(ctx.exception.code, 400)
         ctx.exception.close()
 
@@ -147,9 +336,25 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(ctx.exception.code, 404)
         ctx.exception.close()
 
-        req = Request(self.base + "/api/item", data=b"{not json", headers={"Content-Type": "application/json"}, method="POST")
+        req = Request(
+            self.base + "/api/review/note",
+            data=b"{not json",
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
         with self.assertRaises(HTTPError) as ctx:
-            urlopen(req)
+            self.opener.open(req)
+        self.assertEqual(ctx.exception.code, 400)
+        ctx.exception.close()
+
+        req = Request(
+            self.base + "/api/review/note",
+            data=b"{}",
+            headers={"Content-Type": "text/plain"},
+            method="POST",
+        )
+        with self.assertRaises(HTTPError) as ctx:
+            self.opener.open(req)
         self.assertEqual(ctx.exception.code, 400)
         ctx.exception.close()
 
