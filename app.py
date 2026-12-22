@@ -41,17 +41,18 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
 
     exports = Path(args.exports)
-    if not exports.is_dir():
-        print(f"素材目录不存在：{exports}")
-        print("请用 --exports 指定 berry-ai-visual-studio/03-assets/exports 目录。")
-        return 2
+    exports_available = exports.is_dir()
 
     port = args.port if args.port == 0 else _free_port(args.host, args.port)
     server = make_server(exports, args.data_dir, args.host, port)
     actual_port = server.server_address[1]
     url = f"http://{args.host}:{actual_port}/"
     print(f"Berry Visual Review Studio v{VERSION}")
-    print(f"素材目录: {exports}")
+    if exports_available:
+        print(f"素材目录: {exports}")
+    else:
+        print(f"素材目录暂不存在: {exports}")
+        print("等待模式：工作台仍可打开并接收待审提交；目录出现后点击 ↻ 重新扫描。")
     print(f"本地地址: {url}")
     print("按 Ctrl+C 停止。")
     if not args.no_open:
