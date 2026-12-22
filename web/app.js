@@ -403,7 +403,11 @@ function renderSidebar() {
     html += '</div>';
   }
   $('#set-list').innerHTML = html || '<div class="ann-empty" style="padding:16px">还没有识别到素材套。</div>';
-  $('#side-foot').innerHTML = '来源：<code>exports</code> 只读 + 本机待审提交<br>Review 由审阅账号签名，保存在 <code>.local/</code>，不进入 Git。';
+  if (state.library?.exportsAvailable === false) {
+    $('#side-foot').innerHTML = `等待素材目录：<code>${esc(state.library.exportsRoot)}</code><br>工作台保持运行，仍可接收待审提交；目录出现后点 ↻ 重新扫描。`;
+  } else {
+    $('#side-foot').innerHTML = '来源：<code>exports</code> 只读 + 本机待审提交<br>Review 由审阅账号签名，保存在 <code>.local/</code>，不进入 Git。';
+  }
 }
 
 function kindLabel(kind) { return SUBMITTER_KIND_LABEL[kind] || '待审'; }
@@ -444,6 +448,11 @@ function renderHome() {
       </button>`;
   }).join('');
 
+  const waitingNotice = state.library?.exportsAvailable === false
+    ? `<div class="review-notice gate wait-mode">
+        <div><b>等待素材目录</b><span><code>${esc(state.library.exportsRoot)}</code> 暂不存在。工作台会继续运行，也可以先提交待审内容；目录出现后点击左侧 ↻ 重新扫描。</span></div>
+      </div>`
+    : '';
   $('#content').innerHTML = `
     <div class="hero">
       <div>
@@ -457,7 +466,8 @@ function renderHome() {
         <div class="hero-stat"><strong>${t.reviewedSets}</strong><span>已有 Review</span></div>
       </div>
     </div>
-    <div class="home-grid">${cards || '<div class="empty-state">素材库为空。</div>'}</div>
+    ${waitingNotice}
+    <div class="home-grid">${cards || '<div class="empty-state">素材库为空。可先点击右上角「＋ 提交待审」，或等待素材目录出现后点击 ↻ 重新扫描。</div>'}</div>
     <div class="shortcut-card">
       <span><b>审阅流程</b></span>
       <span>1. 登录审阅账号</span>
@@ -1579,7 +1589,7 @@ function bindStaticEvents() {
       renderTopStats();
       renderSidebar();
       renderContent();
-      toast('素材库已重新扫描');
+      toast(state.library?.exportsAvailable === false ? '素材目录尚未出现，保持等待模式' : '素材库已重新扫描');
     } catch (err) {
       toast('扫描失败：' + err.message, true);
     }

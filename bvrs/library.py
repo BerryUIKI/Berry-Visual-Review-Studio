@@ -279,25 +279,29 @@ def scan_submissions(submissions_root) -> list[dict]:
 
 
 def scan_library(exports_root, submissions_root=None) -> dict:
-    """Scan exports_root/<ip>/<set>/upload/stickers plus local submissions."""
+    """Scan exports_root/<ip>/<set>/upload/stickers plus local submissions.
+
+    A missing exports directory is a valid waiting mode: return local submissions
+    and let the caller rescan after the directory appears.
+    """
     exports_root = Path(exports_root)
-    if not exports_root.is_dir():
-        raise FileNotFoundError(f"exports root not found: {exports_root}")
+    exports_available = exports_root.is_dir()
 
     sets = []
     ip_keys = []
-    for ip_dir in sorted(
-        (p for p in exports_root.iterdir() if p.is_dir() and not p.name.startswith(".")),
-        key=lambda p: _ip_sort_key(p.name),
-    ):
-        ip_keys.append(ip_dir.name)
-        for folder in sorted(
-            (p for p in ip_dir.iterdir() if p.is_dir() and not p.name.startswith(".")),
-            key=lambda p: _natural_key(p.name),
+    if exports_available:
+        for ip_dir in sorted(
+            (p for p in exports_root.iterdir() if p.is_dir() and not p.name.startswith(".")),
+            key=lambda p: _ip_sort_key(p.name),
         ):
-            scanned = scan_sticker_set(exports_root, ip_dir.name, folder)
-            if scanned:
-                sets.append(scanned)
+            ip_keys.append(ip_dir.name)
+            for folder in sorted(
+                (p for p in ip_dir.iterdir() if p.is_dir() and not p.name.startswith(".")),
+                key=lambda p: _natural_key(p.name),
+            ):
+                scanned = scan_sticker_set(exports_root, ip_dir.name, folder)
+                if scanned:
+                    sets.append(scanned)
 
     submission_sets = scan_submissions(submissions_root) if submissions_root else []
     sets.extend(submission_sets)
@@ -308,6 +312,7 @@ def scan_library(exports_root, submissions_root=None) -> dict:
         ips.insert(0, {"key": "submissions", "label": IP_LABELS["submissions"]})
     return {
         "exportsRoot": str(exports_root.resolve()),
+        "exportsAvailable": exports_available,
         "ips": ips,
         "sets": sets,
     }

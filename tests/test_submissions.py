@@ -82,6 +82,31 @@ class SubmissionTests(unittest.TestCase):
                 )
 
 
+    def test_scan_library_without_exports_keeps_pending_submissions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            exports = root / "missing-exports"
+            store = SubmissionStore(root / "submissions")
+            meta = store.create(
+                {
+                    "title": "无素材目录时的待审提交",
+                    "submitter": {"name": "Agent", "kind": "ai"},
+                    "files": [
+                        {
+                            "name": "01-test.png",
+                            "data": base64.b64encode(b"fake-png").decode("ascii"),
+                        }
+                    ],
+                }
+            )
+            library = scan_library(exports, root / "submissions")
+            self.assertFalse(library["exportsAvailable"])
+            self.assertEqual(library["exportsRoot"], str(exports.resolve()))
+            self.assertEqual(len(library["sets"]), 1)
+            self.assertEqual(library["sets"][0]["id"], f"submissions/{meta['id']}")
+            self.assertEqual(library["ips"][0]["key"], "submissions")
+
+
 class AccountTests(unittest.TestCase):
     def test_register_authenticate_and_signed_token(self):
         with tempfile.TemporaryDirectory() as tmp:

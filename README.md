@@ -15,6 +15,8 @@ python app.py
 
 Or double-click `start.bat`. The browser opens `http://127.0.0.1:8787/` (a free local port is chosen automatically when 8787 is busy).
 
+If the exports directory does not exist yet, the server still starts in waiting mode with an empty export library. Reviewer login, pending submissions, and review state remain available; after the exports directory appears, click the `↻` rescan button to pick it up without restarting the server.
+
 Requires Python 3.9+ and uses the standard library only; there are no dependencies to install.
 
 ### Options
@@ -168,7 +170,7 @@ Exported JSON is designed for coding agents as well as humans:
 
 ## Features
 
-- Scans `exports/<ip>/<set>/upload/stickers/*.png`; on the current visual studio tree that is 10 sets / 228 stickers.
+- Scans `exports/<ip>/<set>/upload/stickers/*.png` when the exports tree is available; tolerates a missing exports directory for unattended waiting and later rescan.
 - Adds local pending submissions from AI or human submitters into the same sidebar and review workspace.
 - Reviewer login with local accounts, signed sessions, and signed review submissions.
 - GitHub-style review drafting: private pending comments and annotations, then one signed `COMMENT` / `APPROVE` / `REQUEST_CHANGES` submission and timeline.

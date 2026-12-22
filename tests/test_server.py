@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import quote
-from urllib.request import HTTPCookieProcessor, Request, build_opener
+from urllib.request import HTTPCookieProcessor, Request, build_opener, urlopen
 from http.cookiejar import CookieJar
 
 from bvrs.server import make_server
@@ -319,6 +319,41 @@ class ServerTests(unittest.TestCase):
             self.assertEqual(status, 200)
             self.assertIn("attachment", headers["Content-Disposition"])
             self.assertTrue(content)
+
+    def test_server_starts_without_exports_and_picks_them_up_later(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            exports = root / "missing-exports"
+            data_dir = root / "data"
+            server = make_server(exports, data_dir, "127.0.0.1", 0)
+            base = f"http://127.0.0.1:{server.server_address[1]}"
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                with urlopen(base + "/api/library") as res:
+                    library = json.loads(res.read())
+                self.assertFalse(library["exportsAvailable"])
+                self.assertEqual(library["sets"], [])
+
+                folder = exports / "huayuqi" / "Late-Set"
+                stickers = folder / "upload" / "stickers"
+                stickers.mkdir(parents=True)
+                (stickers / "01-迟到素材.png").write_bytes(b"late-png")
+
+                with urlopen(base + "/api/library") as res:
+                    library = json.loads(res.read())
+                self.assertTrue(library["exportsAvailable"])
+                self.assertEqual(len(library["sets"]), 1)
+                self.assertEqual(library["sets"][0]["name"], "Late-Set")
+
+                with urlopen(base + "/api/report?format=json") as res:
+                    report = json.loads(res.read())
+                self.assertEqual(report["summary"]["sets"], 1)
+                self.assertEqual(report["summary"]["unreviewedSets"], 1)
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join(timeout=5)
 
     def test_bad_requests(self):
         self.register()

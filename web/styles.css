@@ -754,3 +754,10 @@ code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size
   .modal-shell { width: 96vw; padding: 0 14px 18px; }
   .top-actions #btn-submit { display: none; }
 }
+
+
+.side-foot code { word-break: break-all; }
+.review-notice.wait-mode { margin-bottom: 18px; }
+.review-notice.wait-mode span code {
+  display: inline-block; max-width: 100%; word-break: break-all; vertical-align: bottom;
+}
